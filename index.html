@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VBA 分割ツール（ダーク）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",sans-serif; background:#0b1220; color:#e2e8f0; }
+  header { background:#0f2038; color:#f1f5f9; padding:14px 20px; border-bottom:1px solid #1e3a5f; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; font-size:12.5px; opacity:.85; }
+  main { max-width:980px; margin:0 auto; padding:16px; }
+  section { background:#111c2e; border:1px solid #263650; border-radius:10px; padding:16px; margin-bottom:16px; }
+  section h2 { margin:0 0 10px; font-size:16px; color:#7db3f0; }
+  #drop { border:2px dashed #3d5a80; border-radius:10px; padding:26px; text-align:center; color:#a8c3e4; background:#0d1828; cursor:pointer; }
+  #drop.over { background:#16283f; border-color:#7db3f0; }
+  #drop .big { font-size:15px; font-weight:bold; }
+  .info { font-size:13.5px; line-height:1.9; }
+  .info b { color:#7db3f0; }
+  .sample { background:#0d1828; border:1px solid #263650; border-radius:6px; padding:6px 10px; font-family:Consolas,monospace; font-size:12.5px; white-space:pre-wrap; word-break:break-all; color:#c9d8ee; }
+  .opts { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; }
+  fieldset { border:1px solid #263650; border-radius:8px; padding:10px 12px; margin:0; }
+  legend { font-size:13px; font-weight:bold; color:#7db3f0; padding:0 4px; }
+  label.opt { display:block; font-size:13.5px; padding:3px 0; cursor:pointer; }
+  label.opt small { color:#8fa5c0; display:block; margin-left:22px; }
+  select { font-size:13.5px; padding:4px; background:#0d1828; color:#e2e8f0; border:1px solid #3d5a80; border-radius:4px; }
+  input[type=radio], input[type=checkbox] { accent-color:#4a90d9; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { border:1px solid #263650; padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:#16283f; color:#7db3f0; }
+  tr.prow { cursor:pointer; }
+  tr.prow:hover { background:#16283f; }
+  tr.prow.sel { background:#1d3a5f; }
+  .warn { background:#2e2410; border:1px solid #8a6d2f; border-radius:8px; padding:10px 12px; font-size:13px; line-height:1.8; color:#f0d48a; }
+  .err { background:#33141a; border:1px solid #8a3038; border-radius:8px; padding:10px 12px; font-size:13.5px; line-height:1.8; color:#f2a3a3; }
+  .ok { color:#4ade80; font-weight:bold; }
+  .ng { color:#f87171; font-weight:bold; }
+  button.main { background:#2563eb; color:#fff; border:none; border-radius:8px; padding:12px 26px; font-size:15px; cursor:pointer; }
+  button.main:disabled { background:#3d5a80; cursor:not-allowed; }
+  pre.view { background:#050b14; color:#dbeafe; border:1px solid #263650; border-radius:8px; padding:12px; font-size:12px; line-height:1.55; overflow:auto; max-height:420px; white-space:pre; }
+  .muted { color:#8fa5c0; font-size:12.5px; }
+  .hidden { display:none; }
+</style>
+
+    <!-- PWA設定 -->
+    <link rel="manifest" href="./manifest.json">
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+    <link rel="icon" type="image/svg+xml" href="./icon.svg">
+    <link rel="icon" href="./favicon.ico" sizes="any">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="vba管理">
+</head>
+<body>
+<header>
+  <h1>VBA 分割ツール</h1>
+  <p>エクスポートした .bas ファイルを、関数（プロシージャ）ごとに1ファイルへ分割します。処理はすべてこの端末の中で行い、ファイルが外部へ送られることはありません。</p>
+</header>
+<main>
+  <section>
+    <h2>1. ファイル投入</h2>
+    <div id="drop">
+      <div class="big">ここに .bas ファイルをドロップ</div>
+      <div>またはクリックして選択（標準モジュール専用。.cls / .frm は対象外です）</div>
+    </div>
+    <input type="file" id="fileInput" accept=".bas" class="hidden">
+    <div id="errBox" class="err hidden" style="margin-top:12px;"></div>
+    <div id="fileInfo" class="info hidden" style="margin-top:12px;">
+      <div>ファイル名: <b id="fiName"></b> ／ サイズ: <b id="fiSize"></b> ／ 元モジュール名: <b id="fiModule"></b></div>
+      <div>入力の文字コード:
+        <select id="encSelect">
+          <option value="auto">自動判定</option>
+          <option value="cp932">Shift_JIS (CP932)</option>
+          <option value="utf8">UTF-8</option>
+        </select>
+        判定結果: <b id="fiEnc"></b>
+      </div>
+      <div class="muted">文字化け確認用サンプル（日本語を含む最初の行）:</div>
+      <div class="sample" id="fiSample">（日本語の行がありません）</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. オプション設定</h2>
+    <div class="opts">
+      <fieldset>
+        <legend>① Attribute VB_Name</legend>
+        <label class="opt"><input type="radio" name="vbname" value="func" checked> 関数名で付ける<small>単独でインポートできるモジュールになります</small></label>
+        <label class="opt"><input type="radio" name="vbname" value="orig"> 元のモジュール名を引き継ぐ<small>複数を同時にインポートすると名前が衝突します</small></label>
+        <label class="opt"><input type="radio" name="vbname" value="none"> 付けない<small>既存モジュールへ貼る断片用になります</small></label>
+      </fieldset>
+      <fieldset>
+        <legend>② モジュール設定（Option行）</legend>
+        <label class="opt"><input type="radio" name="optrow" value="inherit" checked> 全部引き継ぐ<small>元のOption行をそのまま各ファイルへ</small></label>
+        <label class="opt"><input type="radio" name="optrow" value="explicit"> Explicitだけ追加<small>他のOptionは引き継ぎ、Option Explicitだけ必ず付ける</small></label>
+        <label class="opt"><input type="radio" name="optrow" value="none"> 全部なし<small>Option Compare / Base も消えるため動作が変わる場合があります</small></label>
+      </fieldset>
+      <fieldset>
+        <legend>③ 共通宣言部（関数の外の宣言）</legend>
+        <label class="opt"><input type="radio" name="common" value="copyall" checked> 各ファイルへ全部コピー<small>単独インポートでも動く。Public宣言の重複に注意</small></label>
+        <label class="opt"><input type="radio" name="common" value="separate"> _Common.bas に分離<small>使うときは _Common.bas も一緒にインポート</small></label>
+        <label class="opt"><input type="radio" name="common" value="infer"> 推測で使う分だけコピー<small>動的呼び出し等は推測できません。プレビューの一覧で確認を</small></label>
+      </fieldset>
+      <fieldset>
+        <legend>④ 出力の文字コード</legend>
+        <label class="opt"><input type="radio" name="outenc" value="cp932" checked> Shift_JIS (CP932)<small>Excelへそのままインポートできます</small></label>
+        <label class="opt"><input type="radio" name="outenc" value="utf8"> UTF-8（BOMなし）<small>画面で読みやすい。Excelへの直接インポートは文字化けします</small></label>
+      </fieldset>
+      <fieldset>
+        <legend>⑤ 出力の改行コード</legend>
+        <label class="opt"><input type="radio" name="newline" value="crlf" checked> CRLF<small>Excel標準</small></label>
+        <label class="opt"><input type="radio" name="newline" value="lf"> LF</label>
+      </fieldset>
+      <fieldset>
+        <legend>⑥ 付属ファイル</legend>
+        <label class="opt"><input type="checkbox" id="optReadme" checked> README.md を生成する<small>関数一覧・使い方・注意点（UTF-8）</small></label>
+        <label class="opt"><input type="checkbox" id="optGitattr" checked> .gitattributes を生成する<small>選んだ改行コードに連動します</small></label>
+        <label class="opt"><input type="checkbox" id="optManifest" checked> split-manifest.json を生成する<small>将来の「結合」機能用に、元の並び順を記録します</small></label>
+      </fieldset>
+    </div>
+  </section>
+
+  <section id="previewSec" class="hidden">
+    <h2>3. 分割プレビュー</h2>
+    <div id="previewSummary" class="info"></div>
+    <div style="overflow:auto; margin-top:8px;">
+      <table>
+        <thead><tr><th>出力ファイル</th><th>種類</th><th>元の行</th><th>行数</th><th>説明</th><th>使っている共通部（推測）</th></tr></thead>
+        <tbody id="previewBody"></tbody>
+      </table>
+    </div>
+    <div id="warnBox" class="warn hidden" style="margin-top:12px;"></div>
+    <div class="muted" style="margin-top:10px;">行をクリックすると、そのファイルの生成内容を確認できます。</div>
+    <pre class="view hidden" id="contentView"></pre>
+  </section>
+
+  <section id="genSec" class="hidden">
+    <h2>4. 生成とダウンロード</h2>
+    <div id="verifyBox" class="info"></div>
+    <div class="warn" style="margin:10px 0;">Windows で解凍するときの注意: ダウンロードした zip は「インターネットから来たファイル」と記録されるため、解凍時に .bas がセキュリティ警告でブロックされることがあります。その場合は、先に zip を右クリック → [プロパティ] → 下部の「ブロックの解除」にチェック → [適用] してから解凍してください。</div>
+    <button class="main" id="genBtn">zipを生成してダウンロード</button>
+    <div id="genResult" class="info" style="margin-top:10px;"></div>
+  </section>
+</main>
+<script>
+"use strict";
+/* ============ 中核ロジック（UIからも Node 検証からも使う） ============ */
+const Core = (() => {
+
+const PROC_START = /^\s*(?:Public\s+|Private\s+|Friend\s+|Static\s+|Public\s+Static\s+|Private\s+Static\s+)?(Function|Sub|Property\s+Get|Property\s+Let|Property\s+Set)\s+([^\s(]+)/i;
+const PROC_END = /^\s*End\s+(Function|Sub|Property)\b\s*('.*)?$/i;
+const DECLARE_LINE = /^\s*(?:Public\s+|Private\s+)?Declare\s+(?:PtrSafe\s+)?(Function|Sub)\s+([^\s(]+)/i;
+const OPTION_LINE = /^\s*Option\s+(Explicit|Compare\s+\w+|Base\s+\d+|Private\s+Module)\b/i;
+const ATTR_VBNAME = /^\s*Attribute\s+VB_Name\s*=\s*"([^"]*)"/i;
+const ATTR_ANY = /^\s*Attribute\s+/i;
+
+function isCommentOrBlank(line){ const t=line.trim(); return t==="" || t.startsWith("'"); }
+
+/* 文字列とコメントを除いた識別子集合（推測用） */
+function identifiersOf(lines){
+  const ids = new Set();
+  for(const raw of lines){
+    let s = raw.replace(/"([^"]|"")*"/g, '""');      // 文字列を消す
+    const q = s.indexOf("'");
+    if(q>=0) s = s.slice(0,q);                        // コメントを消す
+    const m = s.match(/[A-Za-z_][A-Za-z0-9_]*/g);
+    if(m) for(const x of m) ids.add(x.toLowerCase());
+  }
+  return ids;
+}
+/* ローカル宣言名（Dim / Const / Static / 引数） */
+function localNamesOf(lines){
+  const names = new Set();
+  for(const raw of lines){
+    let s = raw.replace(/"([^"]|"")*"/g, '""');
+    const q = s.indexOf("'"); if(q>=0) s = s.slice(0,q);
+    const dm = s.match(/^\s*(?:Dim|Const|Static|ReDim)\s+(.+)$/i);
+    if(dm){
+      for(const part of splitTop(dm[1])){
+        const im = part.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)/);
+        if(im) names.add(im[1].toLowerCase());
+      }
+    }
+  }
+  // 引数
+  const first = lines.find(l=>PROC_START.test(l) && !l.trim().startsWith("'"));
+  if(first){
+    const open = first.indexOf("(");
+    if(open>=0){
+      // 論理行を連結（継続行）
+      let sig = first;
+      let idx = lines.indexOf(first);
+      while(/_\s*$/.test(sig) && idx+1<lines.length){ idx++; sig += " " + lines[idx]; }
+      const close = sig.lastIndexOf(")");
+      const inner = sig.slice(open+1, close>open?close:undefined);
+      for(const part of splitTop(inner)){
+        const cleaned = part.replace(/^\s*(ByVal|ByRef|Optional|ParamArray)\s+/gi,"").trim();
+        const im = cleaned.match(/^([A-Za-z_][A-Za-z0-9_]*)/);
+        if(im) names.add(im[1].toLowerCase());
+      }
+    }
+  }
+  return names;
+}
+function splitTop(s){
+  const out=[]; let depth=0, cur="";
+  for(const ch of s){ if(ch==="(")depth++; if(ch===")")depth--; if(ch===","&&depth===0){out.push(cur);cur="";} else cur+=ch; }
+  if(cur) out.push(cur);
+  return out;
+}
+
+/* 共通宣言1件分の名前抽出 */
+function commonItemNames(itemLines, kind){
+  const names = new Set();
+  const head = itemLines.find(l=>!isCommentOrBlank(l)) || "";
+  if(kind==="declare"){ const m=head.match(DECLARE_LINE); if(m) names.add(m[2].toLowerCase()); return names; }
+  if(kind==="type" || kind==="enum"){
+    const m = head.match(/(?:Type|Enum)\s+([A-Za-z_][A-Za-z0-9_]*)/i);
+    if(m) names.add(m[1].toLowerCase());
+    if(kind==="enum"){
+      for(const l of itemLines){
+        const mm = l.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)\s*(=.*)?$/);
+        if(mm && !/^(Public|Private|Enum|End)\b/i.test(l.trim())) names.add(mm[1].toLowerCase());
+      }
+    }
+    return names;
+  }
+  // var / const: 先頭キーワードを落としてカンマ分割
+  const body = head.replace(/^\s*(Public\s+|Private\s+|Dim\s+|Const\s+|Static\s+|Global\s+)+/i, "");
+  const body2 = body.replace(/^Const\s+/i,"");
+  for(const part of splitTop(body2)){
+    const im = part.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)/);
+    if(im) names.add(im[1].toLowerCase());
+  }
+  return names;
+}
+
+function parseModule(text){
+  const lines = text.split(/\r\n|\r|\n/);
+  const result = { moduleName:"", moduleAttrs:[], optionLines:[], commonItems:[], groups:[], trailing:[], totalLines:lines.length, warnings:[] };
+  let pending = [];            // 次の要素に付けるコメント・空行
+  let cur = null;              // 作成中プロシージャ
+  let curCommon = null;        // 作成中共通宣言
+  const groupMap = new Map();
+
+  function flushCommon(){ if(curCommon){ result.commonItems.push(curCommon); curCommon=null; } }
+  function startCommon(line, kind, ln){
+    flushCommon();
+    curCommon = { kind, lines: pending.concat([line]), startLine: ln - pending.length };
+    pending = [];
+  }
+  function addGroup(seg){
+    const key = seg.name.toLowerCase();
+    if(groupMap.has(key)){ const g = groupMap.get(key); g.segments.push(seg); g.endLine = seg.endLine; }
+    else { const g = { name: seg.name, kind: seg.kind, segments:[seg], startLine: seg.startLine, endLine: seg.endLine }; groupMap.set(key, g); result.groups.push(g); }
+  }
+
+  for(let i=0;i<lines.length;i++){
+    const line = lines[i], ln = i+1;
+    if(cur){ // プロシージャ内
+      cur.lines.push(line);
+      const em = line.match(PROC_END);
+      if(em){
+        const want = cur.kind.startsWith("Property") ? "Property" : cur.kind;
+        if(em[1].toLowerCase() === want.toLowerCase()){
+          cur.endLine = ln; addGroup(cur); cur = null;
+        }
+      }
+      continue;
+    }
+    // モジュールレベル
+    const vb = line.match(ATTR_VBNAME);
+    if(vb && result.groups.length===0 && result.commonItems.length===0 && !curCommon){ result.moduleName = vb[1]; continue; }
+    if(ATTR_ANY.test(line) && result.groups.length===0 && !curCommon){ result.moduleAttrs.push(line); continue; }
+    if(OPTION_LINE.test(line)){ result.optionLines.push(line.trim()); continue; }
+    if(isCommentOrBlank(line)){
+      if(curCommon && !/_\s*$/.test(curCommon.lines[curCommon.lines.length-1])){ flushCommon(); }
+      pending.push(line); continue;
+    }
+    if(DECLARE_LINE.test(line)){ startCommon(line, "declare", ln); continue; }
+    if(/^\s*(Public\s+|Private\s+)?(Type|Enum)\s+/i.test(line)){
+      startCommon(line, /Enum/i.test(line)?"enum":"type", ln); continue;
+    }
+    if(curCommon && (curCommon.kind==="type" || curCommon.kind==="enum")){
+      curCommon.lines.push(line);
+      if(/^\s*End\s+(Type|Enum)\b/i.test(line)) flushCommon();
+      continue;
+    }
+    if(curCommon && /_\s*$/.test(curCommon.lines[curCommon.lines.length-1])){ curCommon.lines.push(line); continue; }
+    const pm = line.match(PROC_START);
+    if(pm && !line.trim().startsWith("'")){
+      flushCommon();
+      const kindRaw = pm[1].replace(/\s+/g," ");
+      const kind = /^Property/i.test(kindRaw) ? "Property" : (kindRaw.toLowerCase()==="function"?"Function":"Sub");
+      cur = { name: pm[2], kind, lines: pending.concat([line]), startLine: pending.length? ln-pending.length : ln, endLine: ln };
+      pending = [];
+      continue;
+    }
+    // それ以外のモジュールレベルのコード行 = 共通宣言
+    const kind = /^\s*(Public\s+|Private\s+|Global\s+)?Const\b/i.test(line) ? "const" : "var";
+    startCommon(line, kind, ln);
+  }
+  if(cur){ result.warnings.push("プロシージャ " + cur.name + " の End が見つかりませんでした"); addGroup(cur); }
+  flushCommon();
+  result.trailing = pending;
+
+  // 説明属性と推測
+  for(const g of result.groups){
+    const all = g.segments.flatMap(s=>s.lines);
+    const dm = all.find(l=>new RegExp("^Attribute\\s+" + g.name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&") + "\\.VB_Description\\s*=\\s*\"([^\"]*)\"","i").test(l));
+    g.description = dm ? dm.match(/VB_Description\s*=\s*"([^"]*)"/i)[1] : "";
+    g.lineCount = all.length;
+  }
+  for(const item of result.commonItems){ item.names = commonItemNames(item.lines, item.kind); }
+  for(const g of result.groups){
+    const all = g.segments.flatMap(s=>s.lines);
+    const ids = identifiersOf(all);
+    const locals = localNamesOf(all);
+    g.usedCommon = result.commonItems.filter(it=>[...it.names].some(n=>ids.has(n) && !locals.has(n)));
+  }
+  if(result.moduleAttrs.length) result.warnings.push("VB_Name以外のモジュール属性があります（分割先へは引き継がれません）: " + result.moduleAttrs.join(" / "));
+  return result;
+}
+
+function optionLinesFor(parsed, mode){
+  if(mode==="none") return [];
+  if(mode==="explicit"){
+    const rest = parsed.optionLines.filter(l=>!/^Option\s+Explicit/i.test(l));
+    return ["Option Explicit"].concat(rest);
+  }
+  return parsed.optionLines.slice();
+}
+function sanitize(name){ return name.replace(/[\\/:*?"<>|]/g,"_"); }
+
+function buildFiles(parsed, opts){
+  const files = []; const warnings = [];
+  const optLines = optionLinesFor(parsed, opts.optrow);
+  function header(fileBase){
+    const out = [];
+    if(opts.vbname==="func") out.push('Attribute VB_Name = "' + fileBase + '"');
+    else if(opts.vbname==="orig") out.push('Attribute VB_Name = "' + (parsed.moduleName||fileBase) + '"');
+    out.push(...optLines);
+    return out;
+  }
+  function joinSections(sections){
+    const parts = sections.filter(s=>s && s.length);
+    const out = [];
+    parts.forEach((p,idx)=>{ if(idx>0) out.push(""); out.push(...trimBlankEdges(p)); });
+    return out.join("\n") + "\n";
+  }
+  function trimBlankEdges(arr){ const a=arr.slice(); while(a.length&&a[0].trim()==="")a.shift(); while(a.length&&a[a.length-1].trim()==="")a.pop(); return a; }
+
+  const commonAll = parsed.commonItems.flatMap(it=>it.lines);
+  let commonFileName = null;
+  if(parsed.commonItems.length && opts.common==="separate"){
+    commonFileName = "_Common.bas";
+    files.push({ name: commonFileName, text: joinSections([header("_Common"), commonAll]) });
+  }
+  parsed.groups.forEach((g,gi)=>{
+    const base = sanitize(g.name);
+    const segLines = g.segments.flatMap(s=>s.lines);
+    let extra = segLines.slice();
+    if(gi===parsed.groups.length-1 && parsed.trailing.length) extra = extra.concat(parsed.trailing);
+    let commonLines = [];
+    if(parsed.commonItems.length){
+      if(opts.common==="copyall") commonLines = commonAll;
+      else if(opts.common==="infer") commonLines = g.usedCommon.flatMap(it=>it.lines);
+    }
+    files.push({ name: base + ".bas", text: joinSections([header(base), commonLines, extra]), group: g });
+  });
+  if(parsed.commonItems.length && opts.common==="copyall" && parsed.commonItems.some(it=>/^\s*Public\b/i.test(it.lines.find(l=>!isCommentOrBlank(l))||"")))
+    warnings.push("共通部に Public 宣言があり、「各ファイルへ全部コピー」では複数モジュールを同時にインポートしたときに名前が重複してエラーになる場合があります");
+  if(opts.vbname==="orig" && parsed.groups.length>1)
+    warnings.push("VB_Name を元のモジュール名にすると、複数ファイルを同時にインポートしたときにモジュール名が衝突します");
+  return { files, warnings, commonFileName };
+}
+
+/* 結合検証: 元の非空行（モジュール属性とOption行を除く）が、分割要素の非空行と完全一致するか */
+function verifyReassembly(parsed, originalText){
+  let seenProc = false;
+  const orig = [];
+  for(const l of originalText.split(/\r\n|\r|\n/)){
+    if(!seenProc && PROC_START.test(l) && !l.trim().startsWith("'")) seenProc = true;
+    if(l.trim()==="") continue;
+    if(OPTION_LINE.test(l)) continue;
+    if(!seenProc && ATTR_ANY.test(l)) continue;   // モジュール属性は対象外（関数内の属性行は残す）
+    orig.push(l);
+  }
+  const rebuilt = [];
+  // 元の出現順を再現するため、共通部とプロシージャを startLine で並べる
+  const elems = [];
+  for(const it of parsed.commonItems) elems.push({start: it.startLine||0, lines: it.lines});
+  for(const g of parsed.groups) for(const s of g.segments) elems.push({start: s.startLine, lines: s.lines});
+  elems.sort((a,b)=>a.start-b.start);
+  for(const e of elems) for(const l of e.lines) if(l.trim()!=="") rebuilt.push(l);
+  for(const l of parsed.trailing) if(l.trim()!=="") rebuilt.push(l);
+  if(orig.length!==rebuilt.length) return { ok:false, detail:"行数が一致しません（元 " + orig.length + " 行 / 再構成 " + rebuilt.length + " 行）" };
+  for(let i=0;i<orig.length;i++) if(orig[i]!==rebuilt[i]) return { ok:false, detail:"内容が一致しない行があります: " + orig[i] };
+  return { ok:true, detail:"分割した要素を元の順に繋ぐと、元のコード（属性行とOption行を除く）と完全一致しました" };
+}
+
+/* ============ 文字コード ============ */
+function decodeInput(buf, mode){
+  const bytes = new Uint8Array(buf);
+  if(bytes.length>=3 && bytes[0]===0xEF && bytes[1]===0xBB && bytes[2]===0xBF)
+    return { text: new TextDecoder("utf-8").decode(bytes.subarray(3)), enc:"UTF-8 (BOM)" };
+  if(bytes.length>=2 && bytes[0]===0xFF && bytes[1]===0xFE)
+    return { text: new TextDecoder("utf-16le").decode(bytes), enc:"UTF-16LE (BOM)" };
+  if(mode==="cp932") return { text: new TextDecoder("shift_jis").decode(bytes), enc:"Shift_JIS (CP932)" };
+  if(mode==="utf8") return { text: new TextDecoder("utf-8").decode(bytes), enc:"UTF-8" };
+  try { return { text: new TextDecoder("utf-8",{fatal:true}).decode(bytes), enc:"UTF-8（自動判定）" }; }
+  catch(e){ return { text: new TextDecoder("shift_jis").decode(bytes), enc:"Shift_JIS (CP932)（自動判定）" }; }
+}
+let cp932map = null;
+function buildCp932Map(){
+  if(cp932map) return cp932map;
+  const dec = new TextDecoder("shift_jis");
+  const map = new Map();
+  const put = (ch, bytes)=>{ if(ch && ch!=="�" && !map.has(ch)) map.set(ch, bytes); };
+  map.set("\\",[0x5C]); map.set("~",[0x7E]); map.set("¥",[0x5C]); map.set("‾",[0x7E]);
+  for(let b=0;b<=0xFF;b++){ const ch = dec.decode(new Uint8Array([b])); if(ch.length===1) put(ch,[b]); }
+  for(let lead=0x81; lead<=0xFC; lead++){
+    if(lead>0x9F && lead<0xE0) continue;
+    for(let trail=0x40; trail<=0xFC; trail++){
+      if(trail===0x7F) continue;
+      const ch = dec.decode(new Uint8Array([lead,trail]));
+      if(ch.length===1) put(ch,[lead,trail]);
+    }
+  }
+  cp932map = map; return map;
+}
+function encodeCP932(text){
+  const map = buildCp932Map();
+  const out = []; let replaced = 0;
+  for(const ch of text){
+    if(ch==="\n"){ out.push(0x0A); continue; }
+    if(ch==="\r"){ out.push(0x0D); continue; }
+    const b = map.get(ch);
+    if(b) out.push(...b); else { out.push(0x3F); replaced++; }
+  }
+  return { bytes: new Uint8Array(out), replaced };
+}
+function encodeText(text, enc, newline){
+  const t = text.replace(/\n/g, newline==="crlf" ? "\r\n" : "\n");
+  if(enc==="utf8") return { bytes: new TextEncoder().encode(t), replaced: 0 };
+  return encodeCP932(t);
+}
+
+/* ============ ZIP（無圧縮STORE形式） ============ */
+const CRC_TABLE = (()=>{ const t=[]; for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(data){ let c=0xFFFFFFFF; for(let i=0;i<data.length;i++) c = CRC_TABLE[(c^data[i])&0xFF] ^ (c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function makeZip(entries){ // entries: [{name, bytes}]
+  const enc = new TextEncoder();
+  const chunks = []; const central = []; let offset = 0;
+  for(const e of entries){
+    const nameBytes = enc.encode(e.name);
+    const crc = crc32(e.bytes);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0,0x04034b50,true); local.setUint16(4,20,true); local.setUint16(6,0x0800,true);
+    local.setUint32(14,crc,true); local.setUint32(18,e.bytes.length,true); local.setUint32(22,e.bytes.length,true);
+    local.setUint16(26,nameBytes.length,true);
+    chunks.push(new Uint8Array(local.buffer), nameBytes, e.bytes);
+    const cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0,0x02014b50,true); cen.setUint16(4,20,true); cen.setUint16(6,20,true); cen.setUint16(8,0x0800,true);
+    cen.setUint32(16,crc,true); cen.setUint32(20,e.bytes.length,true); cen.setUint32(24,e.bytes.length,true);
+    cen.setUint16(28,nameBytes.length,true); cen.setUint32(42,offset,true);
+    central.push(new Uint8Array(cen.buffer), nameBytes);
+    offset += 30 + nameBytes.length + e.bytes.length;
+  }
+  const cenSize = central.reduce((a,c)=>a+c.length,0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true); end.setUint16(8,entries.length,true); end.setUint16(10,entries.length,true);
+  end.setUint32(12,cenSize,true); end.setUint32(16,offset,true);
+  const all = chunks.concat(central, [new Uint8Array(end.buffer)]);
+  const total = all.reduce((a,c)=>a+c.length,0);
+  const out = new Uint8Array(total); let p=0;
+  for(const c of all){ out.set(c,p); p+=c.length; }
+  return out;
+}
+
+return { parseModule, buildFiles, verifyReassembly, decodeInput, encodeText, makeZip, sanitize };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = Core;
+</script>
+<script>
+"use strict";
+/* ============ UI ============ */
+const $ = id => document.getElementById(id);
+let rawBuf = null, fileName = "", parsed = null, decodedText = "", lastBuild = null;
+
+const drop = $("drop"), fileInput = $("fileInput");
+drop.addEventListener("click", ()=>fileInput.click());
+drop.addEventListener("dragover", e=>{ e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", ()=>drop.classList.remove("over"));
+drop.addEventListener("drop", e=>{ e.preventDefault(); drop.classList.remove("over"); if(e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]); });
+fileInput.addEventListener("change", ()=>{ if(fileInput.files.length) loadFile(fileInput.files[0]); });
+$("encSelect").addEventListener("change", ()=>{ if(rawBuf) decodeAndParse(); });
+document.querySelectorAll("input[type=radio], input[type=checkbox]").forEach(el=>el.addEventListener("change", refreshPreview));
+
+function showErr(msg){ const b=$("errBox"); b.textContent=msg; b.classList.remove("hidden"); }
+function hideErr(){ $("errBox").classList.add("hidden"); }
+
+function loadFile(f){
+  hideErr();
+  const ext = (f.name.split(".").pop()||"").toLowerCase();
+  if(ext==="cls" || ext==="frm" || ext==="frx"){
+    showErr("このファイル（." + ext + "）は対象外です。このツールは標準モジュール（.bas）専用です。.cls はクラスモジュール、.frm はフォームで、仕組みが違うため分割できません。");
+    return;
+  }
+  if(ext!=="bas"){ showErr("拡張子 .bas のファイルを選んでください。"); return; }
+  fileName = f.name;
+  f.arrayBuffer().then(buf=>{ rawBuf = buf; decodeAndParse(); });
+}
+
+function decodeAndParse(){
+  const mode = $("encSelect").value;
+  const dec = Core.decodeInput(rawBuf, mode==="auto"?"auto":mode);
+  decodedText = dec.text;
+  const head = decodedText.slice(0,200);
+  if(/^\s*VERSION\s/i.test(head) || /Begin\s*\{/.test(head) || /VB_GlobalNameSpace/.test(head)){
+    showErr("中身がフォーム（.frm）またはクラスモジュール（.cls）のようです。対象外のため分割できません。");
+    parsed = null; $("previewSec").classList.add("hidden"); $("genSec").classList.add("hidden"); return;
+  }
+  hideErr();
+  parsed = Core.parseModule(decodedText);
+  $("fileInfo").classList.remove("hidden");
+  $("fiName").textContent = fileName;
+  $("fiSize").textContent = rawBuf.byteLength.toLocaleString() + " バイト";
+  $("fiModule").textContent = parsed.moduleName || "（なし）";
+  $("fiEnc").textContent = dec.enc;
+  const jp = decodedText.split(/\r\n|\r|\n/).find(l=>/[^\x00-\x7F]/.test(l));
+  $("fiSample").textContent = jp || "（日本語の行がありません）";
+  refreshPreview();
+}
+
+function getOpts(){
+  const r = n => document.querySelector("input[name=" + n + "]:checked").value;
+  return { vbname:r("vbname"), optrow:r("optrow"), common:r("common"), outenc:r("outenc"), newline:r("newline"),
+           readme:$("optReadme").checked, gitattr:$("optGitattr").checked, manifest:$("optManifest").checked };
+}
+
+function refreshPreview(){
+  if(!parsed) return;
+  const opts = getOpts();
+  lastBuild = Core.buildFiles(parsed, opts);
+  const verify = Core.verifyReassembly(parsed, decodedText);
+  $("previewSec").classList.remove("hidden");
+  $("genSec").classList.remove("hidden");
+  $("previewSummary").innerHTML =
+    "検出したプロシージャ: <b>" + parsed.groups.length + " 件</b> ／ 共通宣言部: <b>" + parsed.commonItems.length + " 件</b> ／ 元の行数: <b>" + parsed.totalLines + " 行</b>" +
+    (lastBuild.commonFileName ? " ／ 共通部ファイル: <b>" + lastBuild.commonFileName + "</b>" : "");
+  const tb = $("previewBody"); tb.innerHTML = "";
+  parsed.groups.forEach((g,i)=>{
+    const tr = document.createElement("tr"); tr.className="prow";
+    const used = g.usedCommon.length ? g.usedCommon.map(it=>[...it.names].join(", ")).join(" / ") : "―";
+    tr.innerHTML = "<td>" + esc(Core.sanitize(g.name)) + ".bas</td><td>" + esc(g.kind) + "</td><td>" + g.startLine + "–" + g.endLine + "</td><td>" + g.lineCount + "</td><td>" + esc(g.description||"") + "</td><td>" + esc(used) + "</td>";
+    tr.addEventListener("click", ()=>{
+      document.querySelectorAll("tr.prow").forEach(x=>x.classList.remove("sel")); tr.classList.add("sel");
+      const f = lastBuild.files.find(x=>x.group===g);
+      const v = $("contentView"); v.textContent = f ? f.text : ""; v.classList.remove("hidden");
+    });
+    tb.appendChild(tr);
+  });
+  const warns = parsed.warnings.concat(lastBuild.warnings);
+  if(opts.common==="copyall" && parsed.commonItems.length===0) { /* 警告なし */ }
+  if(warns.length){ $("warnBox").innerHTML = warns.map(w=>"・"+esc(w)).join("<br>"); $("warnBox").classList.remove("hidden"); }
+  else $("warnBox").classList.add("hidden");
+  $("verifyBox").innerHTML = "結合検証: " + (verify.ok ? '<span class="ok">OK</span> ' : '<span class="ng">NG</span> ') + esc(verify.detail);
+  $("genResult").textContent = "";
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+function buildReadme(opts, verify){
+  const encLabel = opts.outenc==="cp932" ? "Shift_JIS (CP932)" : "UTF-8（BOMなし）";
+  const nlLabel = opts.newline==="crlf" ? "CRLF" : "LF";
+  const vbLabel = {func:"関数名で付ける", orig:"元のモジュール名を引き継ぐ", none:"付けない"}[opts.vbname];
+  const optLabel = {inherit:"全部引き継ぐ", explicit:"Explicitだけ追加", none:"全部なし"}[opts.optrow];
+  const commonLabel = {copyall:"各ファイルへ全部コピー", separate:"_Common.bas に分離", infer:"推測で使う分だけコピー"}[opts.common];
+  const rows = parsed.groups.map(g=>{
+    const used = g.usedCommon.length ? g.usedCommon.map(it=>[...it.names].join(", ")).join(" / ") : "―";
+    return "- **" + g.name + ".bas**（" + g.kind + "、元の行 " + g.startLine + "–" + g.endLine + "）" + (g.description ? ": " + g.description : "") + " ／ 使っている共通部（推測）: " + used;
+  }).join("\n");
+  return "# " + (parsed.moduleName||"Module") + " — 関数ごとに分割\n\n" +
+"元のファイル「" + fileName + "」（" + parsed.totalLines + "行）を、VBA 分割ツールでプロシージャごとに分割したものです。\n各ファイル名は関数名と一致しています。\n\n" +
+"## 生成時の設定\n\n" +
+"- VB_Name: " + vbLabel + "\n- Option行: " + optLabel + "\n- 共通宣言部: " + commonLabel + "\n- 文字コード: " + encLabel + "\n- 改行: " + nlLabel + "\n\n" +
+"## ファイル一覧\n\n" + rows + "\n" +
+(parsed.commonItems.length ? "\n共通宣言部: " + parsed.commonItems.length + "件（" + parsed.commonItems.map(it=>[...it.names].join(", ")).join(" / ") + "）\n" : "") +
+"\n## Excel への取り込み方\n\n1. Excel で対象のブックを開き、Alt+F11 で VBE を開く\n2. [ファイル] → [ファイルのインポート] で、使いたい .bas ファイルを選ぶ\n" +
+(opts.common==="separate" ? "3. 共通宣言部は `_Common.bas` に分離されています。関数ファイルと一緒に必ずインポートしてください\n" : "") +
+"\n## Windows で解凍するときの注意\n\n" +
+"ダウンロードした zip には「インターネットから取得したファイル」という記録（Mark of the Web）が付きます。Windows 11 のエクスプローラーで解凍すると、この記録が中の .bas に引き継がれ、.bas は「問題を引き起こす可能性のあるファイル」としてブロックされることがあります（中身の問題ではありません）。\n\n" +
+"対処は、解凍する前に zip 側のブロックを外すことです:\n\n" +
+"1. ダウンロードした zip を右クリック → [プロパティ]\n2. 一番下の「セキュリティ」の「ブロックの解除」にチェック → [適用] → [OK]\n3. その後、いつも通り解凍する\n\n" +
+"別の方法: 7-Zip で解凍する、または PowerShell の Expand-Archive コマンドを使うと、ブロックは引き継がれません。\n" +
+"\n## 注意\n\n" +
+(opts.outenc==="cp932"
+  ? "- 文字コードは Shift_JIS (CP932) です。Excel の VBE で文字化けせずにインポートするための仕様です。GitHub の Web 画面では日本語が文字化けして見える場合があります（ファイル自体は正常です）。\n- GitHub の Web 画面でこのファイルを直接編集すると UTF-8 で保存され、Excel に戻したときに文字化けします。編集は Excel → エクスポート → 差し替えの順で行ってください。\n"
+  : "- 文字コードは UTF-8 です。Excel の VBE は UTF-8 を理解しないため、このままインポートすると日本語（コメント・説明・日本語の文字列）が文字化けします。Excel へ取り込む用途には CP932 版を使ってください。\n") +
+"- 分割したファイル同士は独立とは限りません。関数が別の関数を呼んでいる場合は、呼ばれる側のファイルも一緒にインポートしてください。\n" +
+"- 結合検証: " + (verify.ok ? "OK（" + verify.detail + "）" : "NG（" + verify.detail + "）") + "\n";
+}
+
+$("genBtn").addEventListener("click", ()=>{
+  if(!parsed || !lastBuild) return;
+  const opts = getOpts();
+  const verify = Core.verifyReassembly(parsed, decodedText);
+  const entries = []; let replacedTotal = 0;
+  for(const f of lastBuild.files){
+    const e = Core.encodeText(f.text, opts.outenc, opts.newline);
+    replacedTotal += e.replaced;
+    entries.push({ name: f.name, bytes: e.bytes });
+  }
+  if(opts.readme) entries.push({ name:"README.md", bytes: new TextEncoder().encode(buildReadme(opts, verify)) });
+  if(opts.gitattr) entries.push({ name:".gitattributes", bytes: new TextEncoder().encode("*.bas text eol=" + opts.newline + "\n*.md text eol=lf\n") });
+  if(opts.manifest){
+    const man = { source: fileName, moduleName: parsed.moduleName, generatedAt: new Date().toISOString(),
+      options: { vbname:opts.vbname, optrow:opts.optrow, common:opts.common, outenc:opts.outenc, newline:opts.newline },
+      order: parsed.groups.map(g=>g.name), commonItems: parsed.commonItems.map(it=>[...it.names]) };
+    entries.push({ name:"split-manifest.json", bytes: new TextEncoder().encode(JSON.stringify(man, null, 2)) });
+  }
+  const zip = Core.makeZip(entries);
+  const blob = new Blob([zip], { type:"application/zip" });
+  const a = document.createElement("a");
+  const base = (parsed.moduleName || fileName.replace(/\.bas$/i,"") || "module");
+  a.href = URL.createObjectURL(blob); a.download = base + "_split.zip"; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+  $("genResult").innerHTML = "生成しました: <b>" + esc(a.download) + "</b>（" + zip.length.toLocaleString() + " バイト、.bas " + lastBuild.files.length + " ファイル）" +
+    (replacedTotal ? '<br><span class="ng">注意: CP932 に変換できない文字が ' + replacedTotal + ' 件あり、? に置き換えました</span>' : "");
+});
+</script>
+
+<!-- PWA_GENERATOR_SW_REGISTRATION -->
+<script>
+(function () {
+    function registerPwaServiceWorker() {
+        if (!("serviceWorker" in navigator)) return;
+        navigator.serviceWorker.register("./sw.js")
+            .then(function (registration) {
+                console.log("Service Worker registered successfully:", registration.scope);
+            })
+            .catch(function (error) {
+                console.error("Service Worker registration failed:", error);
+            });
+    }
+    // window.onload を上書きせず、既存アプリの初期化処理と共存させる
+    window.addEventListener("load", registerPwaServiceWorker);
+})();
+</script>
+</body>
+</html>
