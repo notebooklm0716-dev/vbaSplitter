@@ -13,9 +13,9 @@
   main { max-width:980px; margin:0 auto; padding:16px; }
   section { background:#111c2e; border:1px solid #263650; border-radius:10px; padding:16px; margin-bottom:16px; }
   section h2 { margin:0 0 10px; font-size:16px; color:#7db3f0; }
-  #drop { border:2px dashed #3d5a80; border-radius:10px; padding:26px; text-align:center; color:#a8c3e4; background:#0d1828; cursor:pointer; }
-  #drop.over { background:#16283f; border-color:#7db3f0; }
-  #drop .big { font-size:15px; font-weight:bold; }
+  #drop, #dropCls { border:2px dashed #3d5a80; border-radius:10px; padding:26px; text-align:center; color:#a8c3e4; background:#0d1828; cursor:pointer; }
+  #drop.over, #dropCls.over { background:#16283f; border-color:#7db3f0; }
+  #drop .big, #dropCls .big { font-size:15px; font-weight:bold; }
   .info { font-size:13.5px; line-height:1.9; }
   .info b { color:#7db3f0; }
   .sample { background:#0d1828; border:1px solid #263650; border-radius:6px; padding:6px 10px; font-family:Consolas,monospace; font-size:12.5px; white-space:pre-wrap; word-break:break-all; color:#c9d8ee; }
@@ -38,6 +38,7 @@
   .ng { color:#f87171; font-weight:bold; }
   button.main { background:#2563eb; color:#fff; border:none; border-radius:8px; padding:12px 26px; font-size:15px; cursor:pointer; }
   button.main:disabled { background:#3d5a80; cursor:not-allowed; }
+  button.clsdel { background:#263650; color:#e2e8f0; border:1px solid #3d5a80; border-radius:6px; padding:2px 10px; font-size:12px; cursor:pointer; margin-left:8px; }
   pre.view { background:#050b14; color:#dbeafe; border:1px solid #263650; border-radius:8px; padding:12px; font-size:12px; line-height:1.55; overflow:auto; max-height:420px; white-space:pre; }
   .muted { color:#8fa5c0; font-size:12.5px; }
   .hidden { display:none; }
@@ -52,7 +53,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <meta name="apple-mobile-web-app-title" content="vba管理">
+    <meta name="apple-mobile-web-app-title" content="vba分割">
 </head>
 <body>
 <header>
@@ -81,6 +82,18 @@
       <div class="muted">文字化け確認用サンプル（日本語を含む最初の行）:</div>
       <div class="sample" id="fiSample">（日本語の行がありません）</div>
     </div>
+  </section>
+
+  <section>
+    <h2>付属コードの取り込み（任意・.cls）</h2>
+    <div id="dropCls">
+      <div class="big">ここに .cls ファイルをドロップ</div>
+      <div>またはクリックして選択（複数可）。ThisWorkbook・シートモジュール・クラスモジュール用です</div>
+    </div>
+    <input type="file" id="fileInputCls" accept=".cls" multiple class="hidden">
+    <div id="clsErr" class="err hidden" style="margin-top:12px;"></div>
+    <div id="clsList" class="info" style="margin-top:10px;"></div>
+    <p class="muted">.cls は分割せず、元のバイト列のまま zip に同梱します（文字コードや改行の変換もしません）。README には「付属コード（分割対象外）」として載ります。再利用のとき、ThisWorkbook とシートモジュールはインポートでは置き換わらないので、対象モジュールを開いてコードを貼ってください。クラスモジュールはそのままインポートできます。</p>
   </section>
 
   <section>
@@ -506,13 +519,50 @@ function hideErr(){ $("errBox").classList.add("hidden"); }
 function loadFile(f){
   hideErr();
   const ext = (f.name.split(".").pop()||"").toLowerCase();
-  if(ext==="cls" || ext==="frm" || ext==="frx"){
-    showErr("このファイル（." + ext + "）は対象外です。このツールは標準モジュール（.bas）専用です。.cls はクラスモジュール、.frm はフォームで、仕組みが違うため分割できません。");
+  if(ext==="cls"){
+    showErr("それは .cls ファイルです。分割はせず、下の「付属コードの取り込み」エリアから入れてください（zip にそのまま同梱されます）。");
+    return;
+  }
+  if(ext==="frm" || ext==="frx"){
+    showErr("このファイル（." + ext + "）は対象外です。.frm はフォームで、仕組みが違うため取り込めません。");
     return;
   }
   if(ext!=="bas"){ showErr("拡張子 .bas のファイルを選んでください。"); return; }
   fileName = f.name;
   f.arrayBuffer().then(buf=>{ rawBuf = buf; decodeAndParse(); });
+}
+
+
+/* ============ 付属コード（.cls）の取り込み ============ */
+let clsFiles = [];
+const dropCls = $("dropCls"), fileInputCls = $("fileInputCls");
+dropCls.addEventListener("click", ()=>fileInputCls.click());
+dropCls.addEventListener("dragover", e=>{ e.preventDefault(); dropCls.classList.add("over"); });
+dropCls.addEventListener("dragleave", ()=>dropCls.classList.remove("over"));
+dropCls.addEventListener("drop", e=>{ e.preventDefault(); dropCls.classList.remove("over"); for(const f of e.dataTransfer.files) loadClsFile(f); });
+fileInputCls.addEventListener("change", ()=>{ for(const f of fileInputCls.files) loadClsFile(f); fileInputCls.value=""; });
+
+function showClsErr(msg){ const b=$("clsErr"); b.textContent=msg; b.classList.remove("hidden"); }
+function loadClsFile(f){
+  const ext = (f.name.split(".").pop()||"").toLowerCase();
+  if(ext==="bas"){ showClsErr("それは .bas ファイルです。上の「1. ファイル投入」エリアから入れてください。"); return; }
+  if(ext!=="cls"){ showClsErr("拡張子 .cls のファイルを選んでください（." + ext + " は取り込めません）。"); return; }
+  if(clsFiles.some(x=>x.name===f.name)){ showClsErr(f.name + " は既に取り込まれています。"); return; }
+  $("clsErr").classList.add("hidden");
+  f.arrayBuffer().then(buf=>{
+    const dec = Core.decodeInput(buf, "auto");
+    const m = dec.text.match(/Attribute\s+VB_Name\s*=\s*"([^"]*)"/i);
+    clsFiles.push({ name: f.name, buf, size: buf.byteLength, enc: dec.enc, moduleName: m ? m[1] : "" });
+    renderClsList();
+  });
+}
+function renderClsList(){
+  const box = $("clsList");
+  if(!clsFiles.length){ box.innerHTML = ""; return; }
+  box.innerHTML = "<b>取り込み済みの付属コード: " + clsFiles.length + " 件</b><br>" + clsFiles.map((f,i)=>
+    "・" + esc(f.name) + "（モジュール名: " + esc(f.moduleName||"不明") + "、" + f.size.toLocaleString() + " バイト、" + esc(f.enc) + "）" +
+    '<button type="button" class="clsdel" data-i="' + i + '">外す</button>').join("<br>");
+  box.querySelectorAll("button.clsdel").forEach(b=>b.addEventListener("click", ()=>{ clsFiles.splice(Number(b.dataset.i),1); renderClsList(); }));
 }
 
 function decodeAndParse(){
@@ -589,6 +639,7 @@ function buildReadme(opts, verify){
 "- VB_Name: " + vbLabel + "\n- Option行: " + optLabel + "\n- 共通宣言部: " + commonLabel + "\n- 文字コード: " + encLabel + "\n- 改行: " + nlLabel + "\n\n" +
 "## ファイル一覧\n\n" + rows + "\n" +
 (parsed.commonItems.length ? "\n共通宣言部: " + parsed.commonItems.length + "件（" + parsed.commonItems.map(it=>[...it.names].join(", ")).join(" / ") + "）\n" : "") +
+(clsFiles.length ? "\n## 付属コード（分割対象外）\n\n以下の .cls ファイルは分割せず、元のまま同梱しています。\n\n" + clsFiles.map(f=>"- **" + f.name + "**（モジュール名: " + (f.moduleName||"不明") + "、" + f.size.toLocaleString() + " バイト）").join("\n") + "\n\n- ThisWorkbook とシートモジュールは、インポートでは置き換わりません。VBE で対象モジュールを開き、コード本文を貼って使ってください\n- クラスモジュールは通常のインポートで取り込めます\n" : "") +
 "\n## Excel への取り込み方\n\n1. Excel で対象のブックを開き、Alt+F11 で VBE を開く\n2. [ファイル] → [ファイルのインポート] で、使いたい .bas ファイルを選ぶ\n" +
 (opts.common==="separate" ? "3. 共通宣言部は `_Common.bas` に分離されています。関数ファイルと一緒に必ずインポートしてください\n" : "") +
 "\n## Windows で解凍するときの注意\n\n" +
@@ -614,12 +665,14 @@ $("genBtn").addEventListener("click", ()=>{
     replacedTotal += e.replaced;
     entries.push({ name: f.name, bytes: e.bytes });
   }
+  for(const cf of clsFiles) entries.push({ name: cf.name, bytes: new Uint8Array(cf.buf) });
   if(opts.readme) entries.push({ name:"README.md", bytes: new TextEncoder().encode(buildReadme(opts, verify)) });
   if(opts.gitattr) entries.push({ name:".gitattributes", bytes: new TextEncoder().encode("*.bas text eol=" + opts.newline + "\n*.md text eol=lf\n") });
   if(opts.manifest){
     const man = { source: fileName, moduleName: parsed.moduleName, generatedAt: new Date().toISOString(),
       options: { vbname:opts.vbname, optrow:opts.optrow, common:opts.common, outenc:opts.outenc, newline:opts.newline },
-      order: parsed.groups.map(g=>g.name), commonItems: parsed.commonItems.map(it=>[...it.names]) };
+      order: parsed.groups.map(g=>g.name), commonItems: parsed.commonItems.map(it=>[...it.names]),
+      companionCls: clsFiles.map(f=>({ name: f.name, moduleName: f.moduleName })) };
     entries.push({ name:"split-manifest.json", bytes: new TextEncoder().encode(JSON.stringify(man, null, 2)) });
   }
   const zip = Core.makeZip(entries);
@@ -628,7 +681,7 @@ $("genBtn").addEventListener("click", ()=>{
   const base = (parsed.moduleName || fileName.replace(/\.bas$/i,"") || "module");
   a.href = URL.createObjectURL(blob); a.download = base + "_split.zip"; a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
-  $("genResult").innerHTML = "生成しました: <b>" + esc(a.download) + "</b>（" + zip.length.toLocaleString() + " バイト、.bas " + lastBuild.files.length + " ファイル）" +
+  $("genResult").innerHTML = "生成しました: <b>" + esc(a.download) + "</b>（" + zip.length.toLocaleString() + " バイト、.bas " + lastBuild.files.length + " ファイル" + (clsFiles.length ? "、付属 .cls " + clsFiles.length + " ファイル" : "") + "）" +
     (replacedTotal ? '<br><span class="ng">注意: CP932 に変換できない文字が ' + replacedTotal + ' 件あり、? に置き換えました</span>' : "");
 });
 </script>

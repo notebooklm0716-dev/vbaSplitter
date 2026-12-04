@@ -1,8 +1,8 @@
 {
   "id": "./vba-splitter",
-  "name": "vbaスプリット",
-  "short_name": "vba管理",
-  "description": "コード管理\n関数単位で切り分ける",
+  "name": "vbaスプリッター",
+  "short_name": "vba分割",
+  "description": "vba関数など\nコードスプリッター",
   "lang": "ja",
   "start_url": "./index.html",
   "scope": "./",
